@@ -23,6 +23,11 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact_id }}
+      artifact_name: github-pages-${{ github.run_attempt }}
+      target_date: ${{ steps.date.outputs.target }}
+      paper_count: ${{ steps.papers.outputs.count }}
     steps:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -104,17 +109,45 @@ jobs:
         uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b
 
       - name: Upload Pages artifact
+        id: upload
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
         with:
           path: docs
+          name: github-pages-${{ github.run_attempt }}
 
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - name: Checkout deployment helper
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - name: Wait for uploaded artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          ARTIFACT_NAME: ${{ needs.build.outputs.artifact_name }}
+        run: python3 scripts/wait_for_pages_artifact.py
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact_name }}
 
       - name: Summary
         run: |
           echo "### 📄 OCD Daily Report" >> $GITHUB_STEP_SUMMARY
-          echo "**Date:** ${{ steps.date.outputs.target }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Papers analyzed:** ${{ steps.papers.outputs.count }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Report:** [ocd-${{ steps.date.outputs.target }}.html](https://u8901006.github.io/ocd-brain/ocd-${{ steps.date.outputs.target }}.html)" >> $GITHUB_STEP_SUMMARY
+          echo "**Date:** ${{ needs.build.outputs.target_date }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Papers analyzed:** ${{ needs.build.outputs.paper_count }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Report:** [ocd-${{ needs.build.outputs.target_date }}.html](https://u8901006.github.io/ocd-brain/ocd-${{ needs.build.outputs.target_date }}.html)" >> $GITHUB_STEP_SUMMARY
